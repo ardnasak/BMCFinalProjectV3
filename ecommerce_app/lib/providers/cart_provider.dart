@@ -47,24 +47,37 @@ class CartProvider with ChangeNotifier {
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
-  int get itemCount {
-    int total = 0;
-    for (var item in _items) {
-      total += item.quantity;
-    }
-    return total;
-  }
-
-  double get totalPrice {
+  double get subtotal {
     double total = 0.0;
     for (var item in _items) {
       total += (item.price * item.quantity);
     }
     return total;
   }
+  double get vat {
+    return subtotal * 0.12; // 12% of the subtotal
+  }
+  double get totalPriceWithVat {
+    return subtotal + vat;
+  }
+
+  // 4. We can leave the old 'totalPrice' getter for now,
+  //    or delete it. Let's update 'itemCount' to be cleaner:
+  int get itemCount {
+    // This 'fold' is a cleaner way to sum a list.
+    return _items.fold(0, (total, item) => total + item.quantity);
+  }
+
+
+
 
   CartProvider() {
-    print('CartProvider initialized');
+    print('CartProvider created.');
+  }
+
+  // 3. ADD this new PUBLIC method. We moved all the logic here.
+  void initializeAuthListener() {
+    print('CartProvider auth listener initialized');
     _authSubscription = _auth.authStateChanges().listen((User? user) {
       if (user == null) {
         print('User logged out, clearing cart.');
@@ -78,6 +91,7 @@ class CartProvider with ChangeNotifier {
       notifyListeners();
     });
   }
+
 
   Future<void> _fetchCart() async {
     if (_userId == null) return;
@@ -99,16 +113,24 @@ class CartProvider with ChangeNotifier {
     notifyListeners();
   }
 
-  void addItem(String id, String name, double price) {
+  void addItem(String id, String name, double price, int quantity) {
     var index = _items.indexWhere((item) => item.id == id);
     if (index != -1) {
       _items[index].quantity++;
+      _items[index].quantity += quantity;
     } else {
-      _items.add(CartItem(id: id, name: name, price: price));
+      _items.add(CartItem(
+        id: id,
+        name: name,
+        price: price,
+        quantity: quantity, // Use the quantity from the parameter
+      ));
     }
-    _saveCart();
-    notifyListeners();
+
+    _saveCart(); // This is the same
+    notifyListeners(); // This is the same
   }
+
 
   void removeItem(String id) {
     _items.removeWhere((item) => item.id == id);
@@ -118,40 +140,40 @@ class CartProvider with ChangeNotifier {
 
   // 1. ADD THIS: Creates an order in the 'orders' collection
   Future<void> placeOrder() async {
-    // 2. Check if we have a user and items
     if (_userId == null || _items.isEmpty) {
-      // Don't place an order if cart is empty or user is logged out
       throw Exception('Cart is empty or user is not logged in.');
     }
 
     try {
-      // 3. Convert our List<CartItem> to a List<Map> using toJson()
       final List<Map<String, dynamic>> cartData =
       _items.map((item) => item.toJson()).toList();
 
-      // 4. Get total price and item count from our getters
-      final double total = totalPrice;
+      // 1. --- THIS IS THE CHANGE ---
+      //    Get all our new calculated values
+      final double sub = subtotal;
+      final double v = vat;
+      final double total = totalPriceWithVat;
       final int count = itemCount;
 
-      // 5. Create a new document in the 'orders' collection
+      // 2. Update the data we save to Firestore
       await _firestore.collection('orders').add({
         'userId': _userId,
-        'items': cartData, // Our list of item maps
-        'totalPrice': total,
+        'items': cartData,
+        'subtotal': sub,       // 3. ADD THIS
+        'vat': v,            // 4. ADD THIS
+        'totalPrice': total,   // 5. This is now the VAT-inclusive price
         'itemCount': count,
-        'status': 'Pending', // 6. IMPORTANT: For admin verification
-        'createdAt': FieldValue.serverTimestamp(), // For sorting
+        'status': 'Pending',
+        'createdAt': FieldValue.serverTimestamp(),
       });
-
-      // 7. Note: We DO NOT clear the cart here.
-      //    We'll call clearCart() separately from the UI after this succeeds.
+      // --- END OF CHANGE ---
 
     } catch (e) {
       print('Error placing order: $e');
-      // 8. Re-throw the error so the UI can catch it
       throw e;
     }
   }
+
 
   // 9. ADD THIS: Clears the cart locally AND in Firestore
   Future<void> clearCart() async {

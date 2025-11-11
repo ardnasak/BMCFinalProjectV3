@@ -4,11 +4,13 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:my_app/screens/admin_panel_screen.dart';
 import 'package:my_app/widgets/product_card.dart';
 import 'package:my_app/screens/product_detail_screen.dart';
-import 'package:my_app/providers/cart_provider.dart'; // 1. ADD THIS
-import 'package:my_app/screens/cart_screen.dart'; // 2. ADD THIS
-import 'package:provider/provider.dart'; // 3. ADD THIS
-import 'package:my_app/screens/order_history_screen.dart'; // 1. ADD THIS
-
+import 'package:my_app/providers/cart_provider.dart';
+import 'package:my_app/screens/cart_screen.dart';
+import 'package:provider/provider.dart';
+import 'package:my_app/screens/order_history_screen.dart';
+import 'package:my_app/screens/profile_screen.dart';
+import 'package:my_app/widgets/notification_icon.dart';
+import 'package:my_app/screens/chat_screen.dart';
 
 class HomeScreen extends StatefulWidget {
   const HomeScreen({super.key});
@@ -18,8 +20,10 @@ class HomeScreen extends StatefulWidget {
 }
 
 class _HomeScreenState extends State<HomeScreen> {
+  // 1. Add state variables for the role and Firestore instance
   String _userRole = 'user';
   final User? _currentUser = FirebaseAuth.instance.currentUser;
+  final FirebaseFirestore _firestore = FirebaseFirestore.instance;
 
   @override
   void initState() {
@@ -58,37 +62,27 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       appBar: AppBar(
-        title: Text(_currentUser != null ? 'Welcome, ${_currentUser!.email}' : 'Home'),
-        actions: [
-          // 2. --- ADD THIS NEW BUTTON ---
-          IconButton(
-            icon: const Icon(Icons.receipt_long), // A "receipt" icon
-            tooltip: 'My Orders',
-            onPressed: () {
-              Navigator.of(context).push(
-                MaterialPageRoute(
-                  builder: (context) => const OrderHistoryScreen(),
-                ),
-              );
-            },
+        // --- TEMPORARY TEXT TITLE (Replace with logo later) ---
+        title: const Text(
+          'eCommerce App',
+          style: TextStyle(
+            fontWeight: FontWeight.bold,
+            fontSize: 20,
           ),
+        ),
+        // 'centerTitle' is now handled by our global AppBarTheme
+        // --- END OF CHANGE ---
 
-          // 4. --- ADD THIS NEW WIDGET ---
-          // This is a special, efficient way to use Provider
+        actions: [
+          // 1. Cart Icon
           Consumer<CartProvider>(
-            // 5. The "builder" function rebuilds *only* the icon
             builder: (context, cart, child) {
-              // 6. The "Badge" widget adds a small label
               return Badge(
-                // 7. Get the count from the provider
                 label: Text(cart.itemCount.toString()),
-                // 8. Only show the badge if the count is > 0
                 isLabelVisible: cart.itemCount > 0,
-                // 9. This is the child (our icon button)
                 child: IconButton(
                   icon: const Icon(Icons.shopping_cart),
                   onPressed: () {
-                    // 10. Navigate to the CartScreen
                     Navigator.of(context).push(
                       MaterialPageRoute(
                         builder: (context) => const CartScreen(),
@@ -99,7 +93,24 @@ class _HomeScreenState extends State<HomeScreen> {
               );
             },
           ),
-          // ... (your existing 'admin' and 'logout' IconButtons)
+
+          // 2. Notification Icon
+          const NotificationIcon(),
+
+          // 3. My Orders Button
+          IconButton(
+            icon: const Icon(Icons.receipt_long),
+            tooltip: 'My Orders',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (context) => const OrderHistoryScreen(),
+                ),
+              );
+            },
+          ),
+
+          // 4. Admin Panel Button
           if (_userRole == 'admin')
             IconButton(
               icon: const Icon(Icons.admin_panel_settings),
@@ -112,10 +123,18 @@ class _HomeScreenState extends State<HomeScreen> {
                 );
               },
             ),
+
+          // 5. Profile Button
           IconButton(
-            icon: const Icon(Icons.logout),
-            tooltip: 'Logout',
-            onPressed: _signOut,
+            icon: const Icon(Icons.person_outline),
+            tooltip: 'Profile',
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute(
+                  builder: (context) => const ProfileScreen(),
+                ),
+              );
+            },
           ),
         ],
       ),
@@ -173,6 +192,40 @@ class _HomeScreenState extends State<HomeScreen> {
           );
         },
       ),
+
+      // Floating action button for user support chat with unread count badge
+      floatingActionButton: _userRole == 'user' && _currentUser != null
+          ? StreamBuilder<DocumentSnapshot>(
+        stream: _firestore.collection('chats').doc(_currentUser!.uid).snapshots(),
+        builder: (context, snapshot) {
+          int unreadCount = 0;
+          if (snapshot.hasData && snapshot.data!.exists) {
+            final data = snapshot.data!.data();
+            if (data != null) {
+              unreadCount = (data as Map<String, dynamic>)['unreadByUserCount'] ?? 0;
+            }
+          }
+
+          return Badge(
+            label: Text('$unreadCount'),
+            isLabelVisible: unreadCount > 0,
+            child: FloatingActionButton.extended(
+              icon: const Icon(Icons.support_agent),
+              label: const Text('Contact Admin'),
+              onPressed: () {
+                Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (context) => ChatScreen(
+                      chatRoomId: _currentUser!.uid,
+                    ),
+                  ),
+                );
+              },
+            ),
+          );
+        },
+      )
+          : null,
     );
   }
 }
